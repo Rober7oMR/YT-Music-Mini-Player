@@ -85,18 +85,20 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         const lyrics = getLyricsFromPage();
 
         // METADATOS DE LA CANCIÓN
-        const titleEl = document.querySelector('.title.ytmusic-player-bar');
-        const artistEl = document.querySelector('.byline.ytmusic-player-bar');
-        const coverEl = document.querySelector('.image.ytmusic-player-bar');
-        
-        let coverUrl = coverEl ? coverEl.src : "";
-        if (coverUrl && coverUrl.startsWith('http')) {
-            coverUrl = coverUrl.replace(/w\d+-h\d+/, 'w400-h400');
+        const meta = navigator.mediaSession?.metadata;
+        const textoDesconocido = chrome.i18n.getMessage("js_desconocido");
+
+        const songTitle = meta?.title || textoDesconocido;
+
+        const songArtist = meta?.artist 
+            ? (meta.album ? `${meta.artist} • ${meta.album}` : meta.artist) 
+            : textoDesconocido;
+
+        let coverUrl = "";
+        if (meta?.artwork && meta.artwork.length > 0) {
+            coverUrl = meta.artwork[meta.artwork.length - 1].src;
         }
 
-        const textoDesconocido = chrome.i18n.getMessage("js_desconocido");
-        const songTitle = titleEl ? titleEl.innerText : textoDesconocido;
-        const songArtist = artistEl ? artistEl.innerText : textoDesconocido;
         const songId = `${songTitle} - ${songArtist}`;
 
         const ahora = Date.now();
@@ -141,7 +143,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
                 currentTime: video.currentTime,
                 totalTime: video.duration,
                 percent: (video.currentTime / video.duration) * 100,
-                volume: Math.sqrt(video.volume),
+                volume: video.volume,
                 isMuted: video.muted,
                 lyrics: lyricsState.text,
                 isLyricsProcessed: lyricsState.isProcessed
@@ -159,34 +161,44 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
 
     if (request.command === "NEXT") {
-        document.querySelector('.next-button.ytmusic-player-bar')?.click();
+        document.querySelector('.ytmusicPlayerControlsNextButton button')?.click();
     }
 
     if (request.command === "PREV") {
-        document.querySelector('.previous-button.ytmusic-player-bar')?.click();
+        document.querySelector('.ytmusicPlayerControlsPreviousButton button')?.click();
     }
 
-    // --- SINCRONIZACIÓN DE VOLUMEN (LOGARÍTMICO) ---
+    // --- SINCRONIZACIÓN DE VOLUMEN (LINEAL) ---
     if (request.command === "SET_VOLUME" && video) {
-        const volumenLineal = request.volumeValue / 100;
-        video.volume = Math.pow(volumenLineal, 2);
-        video.muted = (request.volumeValue === 0);
+        const ytmSlider = document.querySelector('input.ytSliderShapeVerticalSlider');
+        const ytmMuteBtn = document.querySelector('.ytMusicMiniPlayerMuteButton button');
 
-        const ytmSlider = document.querySelector('tp-yt-paper-slider#volume-slider');
-        const ytmMuteBtn = document.querySelector('.volume.style-scope.ytmusic-player-bar');
-
-        if (ytmSlider) {
-            ytmSlider.setAttribute('value', request.volumeValue);
-            ytmSlider.value = request.volumeValue;
-            ytmSlider.dispatchEvent(new Event('change', { bubbles: true }));
-            ytmSlider.dispatchEvent(new Event('input', { bubbles: true }));
-        }
-
-        if (ytmMuteBtn) {
-            const estaMuteadoEnWeb = ytmMuteBtn.hasAttribute('aria-pressed') && ytmMuteBtn.getAttribute('aria-pressed') === 'true';
-            
-            if ((request.volumeValue === 0 && !estaMuteadoEnWeb) || (request.volumeValue > 0 && estaMuteadoEnWeb)) {
+        if (request.volumeValue === 0) {
+            // Si aún no está silenciado en la web, hacemos clic en su botón nativo para actualizar icono y estado
+            if (!video.muted && ytmMuteBtn) {
                 ytmMuteBtn.click();
+            } else {
+                video.muted = true;
+            }
+            if (ytmSlider) {
+                ytmSlider.value = 0;
+                ytmSlider.dispatchEvent(new Event('input', { bubbles: true }));
+                ytmSlider.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        } else {
+            // Si estaba silenciado en la web, lo des-silenciamos haciendo clic en su botón nativo
+            if (video.muted && ytmMuteBtn) {
+                ytmMuteBtn.click();
+            } else {
+                video.muted = false;
+            }
+
+            video.volume = request.volumeValue / 100;
+
+            if (ytmSlider) {
+                ytmSlider.value = request.volumeValue;
+                ytmSlider.dispatchEvent(new Event('input', { bubbles: true }));
+                ytmSlider.dispatchEvent(new Event('change', { bubbles: true }));
             }
         }
     }
